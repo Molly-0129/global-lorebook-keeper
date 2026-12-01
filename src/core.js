@@ -6,6 +6,7 @@ import { findPresetUpdateMatch } from './matcher.js';
 import {
     applyPreservedPromptSwitches,
     consumeOverwriteSnapshot,
+    diffPresets,
     openPresetDiffDialog,
 } from './preset-diff.js';
 import {
@@ -172,35 +173,54 @@ export async function handlePresetSelectChange(event) {
     if (preset !== previous || imported) {
         if (imported) lastImportTimestamp = 0;
 
-        // 1. Same-name overwrite import on OpenAI Chat Completion preset -> offer diff & keep prompt switches
-        if (preset === previous && imported && pm?.apiId === 'openai' && settings.options.promptOnPresetUpdate !== false) {
+        // 1. Same-name overwrite import on OpenAI Chat Completion preset -> auto keep switches or prompt diff
+        if (preset === previous && imported && pm?.apiId === 'openai') {
             const oldSnapshot = consumeOverwriteSnapshot(preset);
             const newPresetObj = pm.getCompletionPresetByName?.(preset);
             if (oldSnapshot && newPresetObj && !activeUpdatePromptPreset) {
-                activeUpdatePromptPreset = preset;
-                try {
-                    const decision = await openPresetDiffDialog({
-                        oldPresetName: `${preset} (更新前)`,
-                        newPresetName: preset,
-                        oldPresetObj: oldSnapshot,
-                        newPresetObj,
-                        matchedGroup: null,
-                        allowIgnore: false,
-                    });
-                    if (decision.action === 'apply' && decision.keepSwitches) {
-                        const applied = await applyPreservedPromptSwitches(pm, preset, decision.diff.inheritableSwitches);
-                        if (applied > 0) toastr.success(`已为「${preset}」保留原版的 ${applied} 个条目开关状态`);
+                if (settings.options.autoKeepPromptSwitches) {
+                    const diff = diffPresets(oldSnapshot, newPresetObj);
+                    if (diff.inheritableCount > 0) {
+                        const applied = await applyPreservedPromptSwitches(pm, preset, diff.inheritableSwitches);
+                        if (applied > 0) toastr.success(`检测到「${preset}」覆盖更新，已自动保留原版 ${applied} 个条目开关状态`);
                     }
-                } finally {
-                    activeUpdatePromptPreset = null;
+                } else if (settings.options.promptOnPresetUpdate !== false) {
+                    activeUpdatePromptPreset = preset;
+                    try {
+                        const decision = await openPresetDiffDialog({
+                            oldPresetName: `${preset} (更新前)`,
+                            newPresetName: preset,
+                            oldPresetObj: oldSnapshot,
+                            newPresetObj,
+                            matchedGroup: null,
+                            allowIgnore: false,
+                        });
+                        if (decision.action === 'apply' && decision.keepSwitches) {
+                            const applied = await applyPreservedPromptSwitches(pm, preset, decision.diff.inheritableSwitches);
+                            if (applied > 0) toastr.success(`已为「${preset}」保留原版的 ${applied} 个条目开关状态`);
+                        }
+                    } finally {
+                        activeUpdatePromptPreset = null;
+                    }
                 }
             }
         }
 
-        // 2. Near-name new version preset -> offer worldbook inheritance + diff + keep prompt switches
+        // 2. Near-name new version preset -> worldbook inheritance + optional diff + keep prompt switches
         const match = !findGroupByPreset(settings, preset) && findPresetUpdateMatch(preset, settings.bindingGroups);
         if (match && settings.options.autoBindPresetUpdate) {
             attachPresetToGroup(match.group.id, preset);
+            if (settings.options.autoKeepPromptSwitches && pm?.apiId === 'openai') {
+                const oldObj = pm.getCompletionPresetByName?.(match.matchedPreset);
+                const newObj = pm.getCompletionPresetByName?.(preset);
+                if (oldObj && newObj) {
+                    const diff = diffPresets(oldObj, newObj);
+                    if (diff.inheritableCount > 0) {
+                        const applied = await applyPreservedPromptSwitches(pm, preset, diff.inheritableSwitches);
+                        if (applied > 0) toastr.success(`已识别新版「${preset}」，自动继承世界书并保留 ${applied} 个条目开关`);
+                    }
+                }
+            }
         } else if (match && settings.options.promptOnPresetUpdate !== false
             && !settings.ignoredUpdatePresets.includes(preset) && !activeUpdatePromptPreset) {
             activeUpdatePromptPreset = preset;
