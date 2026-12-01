@@ -4,6 +4,12 @@ import { isSwitchingChatPreset, readChatBinding, switchChatPreset } from './chat
 import { promptPresetUpdateDetected } from './dialog.js';
 import { findPresetUpdateMatch } from './matcher.js';
 import {
+    applyPreservedPromptSwitches,
+    consumeOverwriteSnapshot,
+    diffPresets,
+    openPresetDiffDialog,
+} from './preset-diff.js';
+import {
     getActivePresetManager,
     getCurrentPresetName,
     getSelectedWorldInfo,
@@ -162,29 +168,103 @@ export async function handlePresetSelectChange(event) {
     if (isSwitchingChatPreset()) return;
 
     const settings = loadSettings();
+    const pm = getActivePresetManager();
     const imported = Date.now() - lastImportTimestamp < 6000;
     if (preset !== previous || imported) {
         if (imported) lastImportTimestamp = 0;
+
+        // 1. Same-name overwrite import on OpenAI Chat Completion preset -> auto keep switches or prompt diff
+        if (preset === previous && imported && pm?.apiId === 'openai') {
+            const oldSnapshot = consumeOverwriteSnapshot(preset);
+            const newPresetObj = pm.getCompletionPresetByName?.(preset);
+            if (oldSnapshot && newPresetObj && !activeUpdatePromptPreset) {
+                if (settings.options.autoKeepPromptSwitches) {
+                    const diff = diffPresets(oldSnapshot, newPresetObj);
+                    if (diff.inheritableCount > 0) {
+                        const applied = await applyPreservedPromptSwitches(pm, preset, diff.inheritableSwitches);
+                        if (applied > 0) toastr.success(`检测到「${preset}」覆盖更新，已自动保留原版 ${applied} 个条目开关状态`);
+                    }
+                } else if (settings.options.promptOnPresetUpdate !== false) {
+                    activeUpdatePromptPreset = preset;
+                    try {
+                        const decision = await openPresetDiffDialog({
+                            oldPresetName: `${preset} (更新前)`,
+                            newPresetName: preset,
+                            oldPresetObj: oldSnapshot,
+                            newPresetObj,
+                            matchedGroup: null,
+                            allowIgnore: false,
+                        });
+                        if (decision.action === 'apply' && decision.keepSwitches) {
+                            const applied = await applyPreservedPromptSwitches(pm, preset, decision.diff.inheritableSwitches);
+                            if (applied > 0) toastr.success(`已为「${preset}」保留原版的 ${applied} 个条目开关状态`);
+                        }
+                    } finally {
+                        activeUpdatePromptPreset = null;
+                    }
+                }
+            }
+        }
+
+        // 2. Near-name new version preset -> worldbook inheritance + optional diff + keep prompt switches
         const match = !findGroupByPreset(settings, preset) && findPresetUpdateMatch(preset, settings.bindingGroups);
         if (match && settings.options.autoBindPresetUpdate) {
             attachPresetToGroup(match.group.id, preset);
+            if (settings.options.autoKeepPromptSwitches && pm?.apiId === 'openai') {
+                const oldObj = pm.getCompletionPresetByName?.(match.matchedPreset);
+                const newObj = pm.getCompletionPresetByName?.(preset);
+                if (oldObj && newObj) {
+                    const diff = diffPresets(oldObj, newObj);
+                    if (diff.inheritableCount > 0) {
+                        const applied = await applyPreservedPromptSwitches(pm, preset, diff.inheritableSwitches);
+                        if (applied > 0) toastr.success(`已识别新版「${preset}」，自动继承世界书并保留 ${applied} 个条目开关`);
+                    }
+                }
+            }
         } else if (match && settings.options.promptOnPresetUpdate !== false
             && !settings.ignoredUpdatePresets.includes(preset) && !activeUpdatePromptPreset) {
             activeUpdatePromptPreset = preset;
             try {
-                const decision = await promptPresetUpdateDetected({
-                    newPresetName: preset,
-                    matchedPreset: match.matchedPreset,
-                    groupName: match.group.name,
-                    lorebooks: match.group.lorebooks,
-                    availableWorldNames: getWorldNames(),
-                });
-                if (decision.action === 'bind') attachPresetToGroup(match.group.id, preset);
-                if (decision.action === 'ignore') {
-                    const fresh = loadSettings();
-                    if (!fresh.ignoredUpdatePresets.includes(preset)) {
-                        fresh.ignoredUpdatePresets.push(preset);
-                        saveSettings(fresh);
+                const oldObj = pm?.apiId === 'openai' ? pm.getCompletionPresetByName?.(match.matchedPreset) : null;
+                const newObj = pm?.apiId === 'openai' ? pm.getCompletionPresetByName?.(preset) : null;
+
+                if (oldObj && newObj) {
+                    const decision = await openPresetDiffDialog({
+                        oldPresetName: match.matchedPreset,
+                        newPresetName: preset,
+                        oldPresetObj: oldObj,
+                        newPresetObj: newObj,
+                        matchedGroup: match.group,
+                        allowIgnore: true,
+                    });
+                    if (decision.action === 'apply') {
+                        if (decision.bindWorldbooks) attachPresetToGroup(match.group.id, preset);
+                        if (decision.keepSwitches) {
+                            const applied = await applyPreservedPromptSwitches(pm, preset, decision.diff.inheritableSwitches);
+                            if (applied > 0) toastr.success(`已保留「${match.matchedPreset}」的 ${applied} 个条目开关状态`);
+                        }
+                    } else if (decision.action === 'ignore') {
+                        const fresh = loadSettings();
+                        if (!fresh.ignoredUpdatePresets.includes(preset)) {
+                            fresh.ignoredUpdatePresets.push(preset);
+                            saveSettings(fresh);
+                        }
+                    }
+                } else {
+                    const decision = await promptPresetUpdateDetected({
+                        newPresetName: preset,
+                        matchedPreset: match.matchedPreset,
+                        groupName: match.group.name,
+                        lorebooks: match.group.lorebooks,
+                        availableWorldNames: getWorldNames(),
+                    });
+                    if (decision.action === 'bind') attachPresetToGroup(match.group.id, preset);
+                    if (decision.action === 'ignore') {
+                        const fresh = loadSettings();
+                        if (!fresh.ignoredUpdatePresets.includes(preset)) {
+                            fresh.ignoredUpdatePresets.push(preset);
+                            saveSettings(fresh);
+                        }
                     }
                 }
             } finally {

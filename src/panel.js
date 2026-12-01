@@ -13,6 +13,7 @@ import {
     shieldDialogEvents,
 } from './dialog.js';
 import { currentChat, listPresetPrompts, readChatBinding, resolvePreset, saveChatBinding } from './chat.js';
+import { openPresetDiffDialog } from './preset-diff.js';
 import { syncQuickBookButton } from './quick-book.js';
 import { scanAllUnboundPresetUpdates } from './matcher.js';
 import {
@@ -654,7 +655,7 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
         if (!tabsEl) return;
 
         const plCount = env.settings.bindingGroups.length;
-        const autoOn = Boolean(env.settings.options.autoBindPresetUpdate);
+        const autoOn = Boolean(env.settings.options.autoBindPresetUpdate || env.settings.options.autoKeepPromptSwitches);
 
         tabsEl.innerHTML = `
             <button type="button" role="tab" class="lk-tab ${state.activeTab === 'preset-lorebook' ? 'is-active' : ''}" data-tab="preset-lorebook">
@@ -669,10 +670,14 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
                 <i class="fa-solid fa-comments"></i>
                 <span>当前聊天</span>
             </button>
+            <button type="button" role="tab" class="lk-tab ${state.activeTab === 'preset-update' ? 'is-active' : ''}" data-tab="preset-update">
+                <i class="fa-solid fa-code-compare"></i>
+                <span>预设更新</span>
+                ${autoOn ? '<span class="lk-tab-dot" title="已开启预设更新自动继承"></span>' : ''}
+            </button>
             <button type="button" role="tab" class="lk-tab ${state.activeTab === 'settings' ? 'is-active' : ''}" data-tab="settings">
                 <i class="fa-solid fa-sliders"></i>
-                <span>更新识别与设置</span>
-                ${autoOn ? '<span class="lk-tab-dot" title="已开启新版预设自动继承"></span>' : ''}
+                <span>插件设置</span>
             </button>
         `;
     };
@@ -914,7 +919,7 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
     };
 
 
-    const renderSettingsTab = (env) => {
+    const renderPresetUpdateTab = (env) => {
         const opts = env.settings.options;
         const ignored = env.settings.ignoredUpdatePresets || [];
 
@@ -958,58 +963,63 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
             }
         }
 
-        // Uses pure SillyTavern native `input[type="checkbox"]` so global ST CSS / custom user themes style it natively
+        const allAutoSilent = Boolean(opts.autoBindPresetUpdate && opts.autoKeepPromptSwitches);
+
         return `
             <div class="lk-section lk-settings-section">
                 <div class="lk-settings-card">
-                    <div class="lk-settings-group-title">预设更新识别与继承</div>
+                    <div class="lk-settings-group-title">核心策略 · 导入或切换新版预设时</div>
 
                     <label class="checkbox_label lk-switch-row">
                         <div class="lk-switch-text">
-                            <div class="lk-switch-title">自动将新版预设绑定到旧关系</div>
-                            <div class="lk-switch-desc">导入或切换到名称近似的新版预设（例如 <code>v1.1 → v1.2</code>、同名覆盖、带日期后缀）时，无需询问直接并入原世界书绑定组并保持世界书开启。默认关闭。</div>
+                            <div class="lk-switch-title">自动将新版预设绑定到旧世界书关系</div>
+                            <div class="lk-switch-desc">识别到近似名称的新版预设（如 <code>v1.1 → v1.2</code>、带日期或副本后缀）时，自动并入原世界书绑定组，防止掉世界书。默认关闭。</div>
                         </div>
                         <input type="checkbox" class="lk-opt-checkbox" data-opt="autoBindPresetUpdate" ${opts.autoBindPresetUpdate ? 'checked' : ''} />
                     </label>
 
-                    <label class="checkbox_label lk-switch-row ${opts.autoBindPresetUpdate ? 'is-dimmed' : ''}">
-                        <div class="lk-switch-text">
-                            <div class="lk-switch-title">识别到疑似新版预设时弹窗询问</div>
-                            <div class="lk-switch-desc">${opts.autoBindPresetUpdate ? '已开启上方自动绑定，新版预设将直接静默继承并弹出通知。' : '当自动绑定关闭时，若切换到与已绑定预设名称近似的新预设，弹窗提示你是否一键继承世界书，防止忘记绑定掉世界书。'}</div>
-                        </div>
-                        <input type="checkbox" class="lk-opt-checkbox" data-opt="promptOnPresetUpdate" ${opts.promptOnPresetUpdate !== false ? 'checked' : ''} ${opts.autoBindPresetUpdate ? 'disabled' : ''} />
-                    </label>
-
-                </div>
-
-                <div class="lk-settings-card">
-                    <div class="lk-settings-group-title">快捷功能</div>
                     <label class="checkbox_label lk-switch-row">
                         <div class="lk-switch-text">
-                            <div class="lk-switch-title">输入框上方「快速翻书」按钮</div>
-                            <div class="lk-switch-desc">在聊天输入框左上角显示图书快捷按钮，快速查看当前聊天激活的世界书、按当前聊天独立开关条目，或一键解绑当前聊天的世界书绑定。</div>
+                            <div class="lk-switch-title">更新时自动保持旧版条目开关状态</div>
+                            <div class="lk-switch-desc">更新预设时，维持旧版预设的条目开关状态（预设新增条目维持作者默认）。默认关闭。</div>
                         </div>
-                        <input type="checkbox" class="lk-opt-checkbox" data-opt="quickBookEnabled" ${opts.quickBookEnabled !== false ? 'checked' : ''} />
+                        <input type="checkbox" class="lk-opt-checkbox" data-opt="autoKeepPromptSwitches" ${opts.autoKeepPromptSwitches ? 'checked' : ''} />
                     </label>
-                </div>
 
-                <div class="lk-settings-card">
-                    <div class="lk-settings-group-title">通知与反馈</div>
-                    <label class="checkbox_label lk-switch-row">
+                    <label class="checkbox_label lk-switch-row ${allAutoSilent ? 'is-dimmed' : ''}">
                         <div class="lk-switch-text">
-                            <div class="lk-switch-title">切换时显示右上角提醒</div>
-                            <div class="lk-switch-desc">自动启用或撤下世界书时，弹出简短 Toast 状态提示（缺失世界书的警告始终保留）。</div>
+                            <div class="lk-switch-title">识别到新版预设时弹出更新详情并询问</div>
+                            <div class="lk-switch-desc">${allAutoSilent ? '上方两项自动处理均已开启，新版预设将直接静默继承并弹出通知。' : '未开启自动处理时，弹出新旧版本差异、Token 变化及一键勾选继承窗口，由你手动确认。'}</div>
                         </div>
-                        <input type="checkbox" class="lk-opt-checkbox" data-opt="notifyOnSwitch" ${opts.notifyOnSwitch !== false ? 'checked' : ''} />
+                        <input type="checkbox" class="lk-opt-checkbox" data-opt="promptOnPresetUpdate" ${opts.promptOnPresetUpdate !== false ? 'checked' : ''} ${allAutoSilent ? 'disabled' : ''} />
                     </label>
                 </div>
 
                 <div class="lk-settings-card">
-                    <div class="lk-settings-group-title">手动扫描与忽略管理</div>
+                    <div class="lk-settings-group-title">手动工具 · 预设版本对比</div>
+                    <div class="lk-switch-desc">选择任意两个对话补全（Chat Completion）预设，查看条目增删、正文差异与 Token 变化。</div>
+                    <div class="lk-diff-picker-row">
+                        <select id="lk-diff-old-preset" class="text_pole lk-select lk-select-sm">
+                            <option value="">-- 旧版本预设 --</option>
+                            ${env.allPresets.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}
+                        </select>
+                        <i class="fa-solid fa-arrow-right-long lk-rule-arrow"></i>
+                        <select id="lk-diff-new-preset" class="text_pole lk-select lk-select-sm">
+                            <option value="">-- 新版本预设 --</option>
+                            ${env.allPresets.map(p => `<option value="${esc(p)}" ${p === env.currentPreset ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+                        </select>
+                        <button type="button" class="menu_button lk-btn lk-btn-primary" data-action="open-manual-diff">
+                            <i class="fa-solid fa-code-compare"></i><span>对比差异</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="lk-settings-card">
+                    <div class="lk-settings-group-title">辅助维护 · 历史新版扫描与忽略名单</div>
                     <div class="lk-tool-row">
                         <div class="lk-switch-text">
                             <div class="lk-switch-title">扫描当前未绑定的新版预设</div>
-                            <div class="lk-switch-desc">立即检查当前 API 下所有预设，找出与现有绑定名称近似但尚未绑定的预设版本。</div>
+                            <div class="lk-switch-desc">检查当前 API 下所有预设，找出与现有绑定名称近似但尚未绑定的版本。</div>
                         </div>
                         <button type="button" class="menu_button lk-btn lk-btn-secondary" data-action="run-update-scan">
                             <i class="fa-solid fa-magnifying-glass"></i>
@@ -1039,6 +1049,35 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
         `;
     };
 
+    const renderSettingsTab = (env) => {
+        const opts = env.settings.options;
+        return `
+            <div class="lk-section lk-settings-section">
+                <div class="lk-settings-card">
+                    <div class="lk-settings-group-title">界面与快捷入口</div>
+                    <label class="checkbox_label lk-switch-row">
+                        <div class="lk-switch-text">
+                            <div class="lk-switch-title">输入框上方「快速翻书」按钮</div>
+                            <div class="lk-switch-desc">在聊天输入框顶部显示图书快捷按钮，快速查看当前聊天激活的世界书、按当前聊天独立开关条目，或一键解绑当前聊天的世界书绑定。</div>
+                        </div>
+                        <input type="checkbox" class="lk-opt-checkbox" data-opt="quickBookEnabled" ${opts.quickBookEnabled !== false ? 'checked' : ''} />
+                    </label>
+                </div>
+
+                <div class="lk-settings-card">
+                    <div class="lk-settings-group-title">通知与反馈</div>
+                    <label class="checkbox_label lk-switch-row">
+                        <div class="lk-switch-text">
+                            <div class="lk-switch-title">切换时显示右上角提醒</div>
+                            <div class="lk-switch-desc">自动启用或撤下世界书时，弹出简短 Toast 状态提示（缺失世界书的警告始终保留）。</div>
+                        </div>
+                        <input type="checkbox" class="lk-opt-checkbox" data-opt="notifyOnSwitch" ${opts.notifyOnSwitch !== false ? 'checked' : ''} />
+                    </label>
+                </div>
+            </div>
+        `;
+    };
+
     const renderBody = (env) => {
         const body = backdrop.querySelector('#lk-body');
         if (!body) return;
@@ -1053,6 +1092,8 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
             body.innerHTML = renderChatTab(env);
             const list = body.querySelector('.lk-chat-prompt-list');
             if (chatPromptsOpen && list && list.dataset.preset === previousList?.dataset.preset) list.scrollTop = scrollTop;
+        } else if (state.activeTab === 'preset-update') {
+            body.innerHTML = renderPresetUpdateTab(env);
         } else {
             body.innerHTML = renderSettingsTab(env);
         }
@@ -1419,6 +1460,40 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
                 break;
 
             // Tab 3 actions
+            case 'open-manual-diff': {
+                const env = getLiveEnvData();
+                if (env.pm?.apiId !== 'openai') {
+                    toastr.warning('当前仅支持对话补全（Chat Completion / OpenAI）预设的条目差异比对。');
+                    return;
+                }
+                const oldName = backdrop.querySelector('#lk-diff-old-preset')?.value || '';
+                const newName = backdrop.querySelector('#lk-diff-new-preset')?.value || '';
+                if (!oldName || !newName) {
+                    toastr.warning('请先分别选择要对比的旧版本和新版本预设。');
+                    return;
+                }
+                if (oldName === newName) {
+                    toastr.info('请选择两个不同的预设进行对比。');
+                    return;
+                }
+                const oldObj = env.pm.getCompletionPresetByName?.(oldName);
+                const newObj = env.pm.getCompletionPresetByName?.(newName);
+                if (!oldObj || !newObj) {
+                    toastr.error('未能读取所选预设数据。');
+                    return;
+                }
+                await openPresetDiffDialog({
+                    oldPresetName: oldName,
+                    newPresetName: newName,
+                    oldPresetObj: oldObj,
+                    newPresetObj: newObj,
+                    matchedGroup: null,
+                    allowIgnore: false,
+                    manualMode: true,
+                });
+                break;
+            }
+
             case 'run-update-scan': {
                 const env = getLiveEnvData();
                 state.scanResults = scanAllUnboundPresetUpdates(
