@@ -13,7 +13,7 @@ import {
     shieldDialogEvents,
 } from './dialog.js';
 import { currentChat, listPresetPrompts, readChatBinding, resolvePreset, saveChatBinding } from './chat.js';
-import { applyPreservedPromptSwitches, openPresetDiffDialog } from './preset-diff.js';
+import { openPresetDiffDialog } from './preset-diff.js';
 import { syncQuickBookButton } from './quick-book.js';
 import { scanAllUnboundPresetUpdates } from './matcher.js';
 import {
@@ -996,8 +996,8 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
                 </div>
 
                 <div class="lk-settings-card">
-                    <div class="lk-settings-group-title">手动工具 · 版本差异比对与开关迁移</div>
-                    <div class="lk-switch-desc">选择任意两个对话补全（Chat Completion）预设，查看条目增删、正文差异与 Token 变化，或直接将旧版条目开关同步到新版。</div>
+                    <div class="lk-settings-group-title">手动工具 · 预设版本对比</div>
+                    <div class="lk-switch-desc">选择任意两个对话补全（Chat Completion）预设，查看条目增删、正文差异与 Token 变化。</div>
                     <div class="lk-diff-picker-row">
                         <select id="lk-diff-old-preset" class="text_pole lk-select lk-select-sm">
                             <option value="">-- 旧版本预设 --</option>
@@ -1482,7 +1482,7 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
                     toastr.error('未能读取所选预设数据。');
                     return;
                 }
-                const decision = await openPresetDiffDialog({
+                await openPresetDiffDialog({
                     oldPresetName: oldName,
                     newPresetName: newName,
                     oldPresetObj: oldObj,
@@ -1491,10 +1491,6 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
                     allowIgnore: false,
                     manualMode: true,
                 });
-                if (decision.action === 'apply' && decision.keepSwitches) {
-                    const applied = await applyPreservedPromptSwitches(env.pm, newName, decision.diff.inheritableSwitches);
-                    if (applied > 0) toastr.success(`已将「${oldName}」的 ${applied} 个条目开关状态同步至「${newName}」`);
-                }
                 break;
             }
 

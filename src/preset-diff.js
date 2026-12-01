@@ -411,8 +411,8 @@ export function openPresetDiffDialog({
         const backdrop = document.createElement('div');
         backdrop.className = 'lk-backdrop lk-backdrop-sub ui-widget';
 
-        const hasWorldbooks = Boolean(matchedGroup?.lorebooks?.length);
-        const hasSwitches = diff.inheritableCount > 0;
+        const hasWorldbooks = !manualMode && Boolean(matchedGroup?.lorebooks?.length);
+        const hasSwitches = !manualMode && diff.inheritableCount > 0;
         const canApplyAnything = hasWorldbooks || hasSwitches;
 
         const renderSection = (secKey, title, totalCount, renderItemsFn) => {
@@ -465,7 +465,7 @@ export function openPresetDiffDialog({
             const divergenceBanner = isLargeDivergence ? `
                 <div class="lk-inline-banner lk-diff-banner">
                     <i class="fa-solid fa-circle-info"></i>
-                    <span>两个预设共有条目较少（匹配 ${diff.matchedCount} / ${maxTotal} 条），可能属于不同预设或大幅二改；超长分组已默认折叠，开关同步仅作用于共有条目。</span>
+                    <span>两个预设共有条目较少（匹配 ${diff.matchedCount} / ${maxTotal} 条），可能属于不同预设或大幅二改，超长分组已默认折叠${hasSwitches ? '；下方开关同步仅作用于共有条目' : ''}。</span>
                 </div>
             ` : '';
 
@@ -569,8 +569,8 @@ export function openPresetDiffDialog({
                     <div class="lk-header-title-wrap">
                         <span class="lk-logo-badge"><i class="fa-solid fa-code-compare"></i></span>
                         <div>
-                            <h2 class="lk-title">预设更新详情</h2>
-                            <div class="lk-subtitle">${esc(oldPresetName)} → ${esc(newPresetName)}</div>
+                            <h2 class="lk-title">${manualMode ? '预设版本对比' : '预设更新详情'}</h2>
+                            <div class="lk-subtitle">旧版：${esc(oldPresetName)} &nbsp;→&nbsp; 新版：${esc(newPresetName)}</div>
                         </div>
                     </div>
                     <button type="button" class="lk-icon-close" data-choice="skip" title="关闭 (Esc)">
