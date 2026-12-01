@@ -13,7 +13,7 @@ import {
     shieldDialogEvents,
 } from './dialog.js';
 import { currentChat, listPresetPrompts, readChatBinding, resolvePreset, saveChatBinding } from './chat.js';
-import { applyPreservedPromptSwitches, diffPresets, openPresetDiffDialog } from './preset-diff.js';
+import { applyPreservedPromptSwitches, openPresetDiffDialog } from './preset-diff.js';
 import { syncQuickBookButton } from './quick-book.js';
 import { scanAllUnboundPresetUpdates } from './matcher.js';
 import {
@@ -981,7 +981,7 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
                     <label class="checkbox_label lk-switch-row">
                         <div class="lk-switch-text">
                             <div class="lk-switch-title">更新时自动保持旧版条目开关状态</div>
-                            <div class="lk-switch-desc">同名覆盖导入或自动继承新版对话补全预设时，自动还原旧版共有条目的开关习惯（新版新增条目维持作者默认）。默认关闭。</div>
+                            <div class="lk-switch-desc">更新预设时，维持旧版预设的条目开关状态（预设新增条目维持作者默认）。默认关闭。</div>
                         </div>
                         <input type="checkbox" class="lk-opt-checkbox" data-opt="autoKeepPromptSwitches" ${opts.autoKeepPromptSwitches ? 'checked' : ''} />
                     </label>
@@ -1010,9 +1010,6 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
                         </select>
                         <button type="button" class="menu_button lk-btn lk-btn-primary" data-action="open-manual-diff">
                             <i class="fa-solid fa-code-compare"></i><span>对比差异</span>
-                        </button>
-                        <button type="button" class="menu_button lk-btn lk-btn-secondary" data-action="sync-switches-direct" title="不看详情，直接将左侧旧预设的条目开关同步至右侧新预设">
-                            <i class="fa-solid fa-toggle-on"></i><span>仅同步开关</span>
                         </button>
                     </div>
                 </div>
@@ -1497,36 +1494,6 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
                 if (decision.action === 'apply' && decision.keepSwitches) {
                     const applied = await applyPreservedPromptSwitches(env.pm, newName, decision.diff.inheritableSwitches);
                     if (applied > 0) toastr.success(`已将「${oldName}」的 ${applied} 个条目开关状态同步至「${newName}」`);
-                }
-                break;
-            }
-
-            case 'sync-switches-direct': {
-                const env = getLiveEnvData();
-                if (env.pm?.apiId !== 'openai') {
-                    toastr.warning('当前仅支持对话补全（Chat Completion / OpenAI）预设的条目开关同步。');
-                    return;
-                }
-                const oldName = backdrop.querySelector('#lk-diff-old-preset')?.value || '';
-                const newName = backdrop.querySelector('#lk-diff-new-preset')?.value || '';
-                if (!oldName || !newName || oldName === newName) {
-                    toastr.warning('请先分别选择不同的旧版本和新版本预设。');
-                    return;
-                }
-                const oldObj = env.pm.getCompletionPresetByName?.(oldName);
-                const newObj = env.pm.getCompletionPresetByName?.(newName);
-                if (!oldObj || !newObj) {
-                    toastr.error('未能读取所选预设数据。');
-                    return;
-                }
-                const diff = diffPresets(oldObj, newObj);
-                if (!diff.inheritableCount) {
-                    toastr.info('两个预设的共有条目开关状态已完全一致，无需同步。');
-                    return;
-                }
-                const applied = await applyPreservedPromptSwitches(env.pm, newName, diff.inheritableSwitches);
-                if (applied > 0) {
-                    toastr.success(`已将「${oldName}」的 ${applied} 个条目开关状态同步至「${newName}」`);
                 }
                 break;
             }
