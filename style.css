@@ -2084,7 +2084,12 @@ body.no-blur .lk-sub-card {
     flex-direction: column;
     gap: 10px;
     padding: 12px 18px;
+    min-height: 0;
     overflow: hidden;
+}
+
+.lk-diff-banner {
+    flex-shrink: 0;
 }
 
 .lk-diff-summary {
@@ -2150,6 +2155,7 @@ body.no-blur .lk-sub-card {
 
 .lk-diff-scroll {
     flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -2158,6 +2164,7 @@ body.no-blur .lk-sub-card {
 }
 
 .lk-diff-section {
+    flex-shrink: 0;
     border-radius: 9px;
     border: 1px solid var(--lk-border);
     background: var(--lk-surface);
@@ -2165,16 +2172,48 @@ body.no-blur .lk-sub-card {
 }
 
 .lk-diff-sec-title {
-    padding: 7px 11px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 11px;
     font-size: 0.85em;
     font-weight: 600;
     background: var(--lk-surface-hover);
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.14s ease;
+}
+
+.lk-diff-sec-title:hover {
+    background: color-mix(in srgb, var(--SmartThemeBodyColor) 15%, transparent);
+}
+
+.lk-diff-section.is-open > .lk-diff-sec-title {
     border-bottom: 1px solid var(--lk-border-soft);
 }
 
-.lk-diff-sec-title span {
+.lk-diff-sec-title em {
+    font-style: normal;
     color: var(--lk-em);
     font-weight: 500;
+}
+
+.lk-diff-show-more {
+    width: 100%;
+    padding: 8px 12px;
+    border: none;
+    border-top: 1px dashed var(--lk-border-soft);
+    background: var(--lk-inset);
+    color: var(--lk-accent);
+    font-family: inherit;
+    font-size: 0.84em;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: center;
+}
+
+.lk-diff-show-more:hover {
+    background: var(--lk-surface-hover);
 }
 
 .lk-diff-items {

@@ -268,6 +268,9 @@ export function diffPresets(oldPresetObj, newPresetObj) {
         paramChanges,
         inheritableSwitches,
         inheritableCount: Object.keys(inheritableSwitches).length,
+        matchedCount: matchedPairs.length,
+        oldTotal: oldEntries.length,
+        newTotal: newEntries.length,
         hasAnyChange: Boolean(added.length || removed.length || modified.length || switchOnly.length || paramChanges.length),
     };
 }
@@ -390,6 +393,20 @@ export function openPresetDiffDialog({
     return new Promise((resolve) => {
         const diff = diffPresets(oldPresetObj, newPresetObj);
         const expandedMods = new Set();
+        const expandedFullSections = new Set();
+        const SECTION_PREVIEW_LIMIT = 40;
+
+        // Auto-collapse oversized sections (>15 items) so large/remixed diffs stay clean and scannable
+        const openSections = new Set();
+        if (diff.added.length > 0 && diff.added.length <= 15) openSections.add('added');
+        if (diff.modified.length > 0 && diff.modified.length <= 15) openSections.add('modified');
+        if (diff.removed.length > 0 && diff.removed.length <= 15) openSections.add('removed');
+        if (diff.switchOnly.length > 0 && diff.switchOnly.length <= 15) openSections.add('switchOnly');
+        if (diff.paramChanges.length > 0) openSections.add('params');
+
+        const maxTotal = Math.max(diff.oldTotal || 0, diff.newTotal || 0, 1);
+        const overlapRatio = (diff.matchedCount || 0) / maxTotal;
+        const isLargeDivergence = (diff.added.length + diff.removed.length >= 60) || (maxTotal >= 10 && overlapRatio < 0.25);
 
         const backdrop = document.createElement('div');
         backdrop.className = 'lk-backdrop lk-backdrop-sub ui-widget';
@@ -398,12 +415,32 @@ export function openPresetDiffDialog({
         const hasSwitches = diff.inheritableCount > 0;
         const canApplyAnything = hasWorldbooks || hasSwitches;
 
-        const renderSection = (title, count, itemsHtml, extraCls = '') => {
-            if (!count) return '';
+        const renderSection = (secKey, title, totalCount, renderItemsFn) => {
+            if (!totalCount) return '';
+            const isOpen = openSections.has(secKey);
+            let innerHtml = '';
+            if (isOpen) {
+                const showAll = expandedFullSections.has(secKey) || totalCount <= SECTION_PREVIEW_LIMIT;
+                const limit = showAll ? totalCount : SECTION_PREVIEW_LIMIT;
+                const remain = totalCount - limit;
+                innerHtml = `
+                    <div class="lk-diff-items">
+                        ${renderItemsFn(limit)}
+                        ${remain > 0 ? `
+                            <button type="button" class="lk-diff-show-more" data-action="expand-sec-all" data-sec="${secKey}">
+                                展开剩余 ${remain} 条（共 ${totalCount} 条）
+                            </button>
+                        ` : ''}
+                    </div>
+                `;
+            }
             return `
-                <div class="lk-diff-section ${extraCls}">
-                    <div class="lk-diff-sec-title">${esc(title)} <span>(${count})</span></div>
-                    <div class="lk-diff-items">${itemsHtml}</div>
+                <div class="lk-diff-section ${isOpen ? 'is-open' : ''}">
+                    <div class="lk-diff-sec-title" data-action="toggle-sec" data-sec="${secKey}" role="button" tabindex="0">
+                        <i class="fa-solid ${isOpen ? 'fa-chevron-down' : 'fa-chevron-right'} lk-qb-chevron"></i>
+                        <span>${esc(title)} <em>(${totalCount})</em></span>
+                    </div>
+                    ${innerHtml}
                 </div>
             `;
         };
@@ -425,11 +462,18 @@ export function openPresetDiffDialog({
                 </div>
             `;
 
+            const divergenceBanner = isLargeDivergence ? `
+                <div class="lk-inline-banner lk-diff-banner">
+                    <i class="fa-solid fa-circle-info"></i>
+                    <span>两个预设共有条目较少（匹配 ${diff.matchedCount} / ${maxTotal} 条），可能属于不同预设或大幅二改；超长分组已默认折叠，开关同步仅作用于共有条目。</span>
+                </div>
+            ` : '';
+
             if (!diff.hasAnyChange) {
                 return `${summaryHtml}<div class="lk-empty-inline">两个版本的条目内容、开关及核心采样参数完全一致。</div>`;
             }
 
-            const addedHtml = diff.added.map((item) => {
+            const renderAdded = limit => diff.added.slice(0, limit).map((item) => {
                 const td = deltas?.get(`add:${item.identifier}`);
                 return `
                     <div class="lk-diff-row is-add">
@@ -441,7 +485,7 @@ export function openPresetDiffDialog({
                 `;
             }).join('');
 
-            const removedHtml = diff.removed.map((item) => {
+            const renderRemoved = limit => diff.removed.slice(0, limit).map((item) => {
                 const td = deltas?.get(`rem:${item.identifier}`);
                 return `
                     <div class="lk-diff-row is-del">
@@ -453,7 +497,7 @@ export function openPresetDiffDialog({
                 `;
             }).join('');
 
-            const modifiedHtml = diff.modified.map((item) => {
+            const renderModified = limit => diff.modified.slice(0, limit).map((item) => {
                 const td = deltas?.get(`mod:${item.identifier}`);
                 const isOpen = expandedMods.has(item.identifier);
                 const linesHtml = isOpen && item.diffLines.length ? `
@@ -475,14 +519,14 @@ export function openPresetDiffDialog({
                 `;
             }).join('');
 
-            const switchHtml = diff.switchOnly.map(item => `
+            const renderSwitch = limit => diff.switchOnly.slice(0, limit).map(item => `
                 <div class="lk-diff-row">
                     <span class="lk-diff-name">${esc(item.name)}</span>
                     <span class="lk-diff-meta">${item.oldEnabled ? '开' : '关'} → ${item.newEnabled ? '开' : '关'}</span>
                 </div>
             `).join('');
 
-            const paramHtml = diff.paramChanges.map(p => `
+            const renderParams = limit => diff.paramChanges.slice(0, limit).map(p => `
                 <div class="lk-diff-row">
                     <span class="lk-diff-name">${esc(p.label)}</span>
                     <span class="lk-diff-meta">${esc(String(p.oldVal ?? '无'))} → ${esc(String(p.newVal ?? '无'))}</span>
@@ -491,12 +535,13 @@ export function openPresetDiffDialog({
 
             return `
                 ${summaryHtml}
+                ${divergenceBanner}
                 <div class="lk-diff-scroll">
-                    ${renderSection('新增条目', diff.added.length, addedHtml)}
-                    ${renderSection('内容或配置改动（点击展开行级对比）', diff.modified.length, modifiedHtml)}
-                    ${renderSection('删除条目', diff.removed.length, removedHtml)}
-                    ${renderSection('仅默认开关变化', diff.switchOnly.length, switchHtml)}
-                    ${renderSection('采样参数变化', diff.paramChanges.length, paramHtml)}
+                    ${renderSection('modified', '内容或配置改动（点击展开行级对比）', diff.modified.length, renderModified)}
+                    ${renderSection('added', '新增条目', diff.added.length, renderAdded)}
+                    ${renderSection('removed', '删除条目', diff.removed.length, renderRemoved)}
+                    ${renderSection('switchOnly', '仅默认开关变化', diff.switchOnly.length, renderSwitch)}
+                    ${renderSection('params', '采样参数变化', diff.paramChanges.length, renderParams)}
                 </div>
             `;
         };
@@ -566,10 +611,33 @@ export function openPresetDiffDialog({
             }
         };
 
+        const rerenderDiffBody = () => {
+            const bodyEl = backdrop.querySelector('#lk-diff-body');
+            if (!bodyEl) return;
+            const prevScroll = bodyEl.querySelector('.lk-diff-scroll')?.scrollTop || 0;
+            bodyEl.innerHTML = renderBody(cachedTokens);
+            const nextScroll = bodyEl.querySelector('.lk-diff-scroll');
+            if (nextScroll) nextScroll.scrollTop = prevScroll;
+        };
+
         backdrop.addEventListener('click', (e) => {
             e.stopPropagation();
             if (e.target === backdrop) {
                 finish('skip');
+                return;
+            }
+            const secToggle = e.target.closest('[data-action="toggle-sec"]');
+            if (secToggle) {
+                const sec = secToggle.dataset.sec;
+                if (openSections.has(sec)) openSections.delete(sec);
+                else openSections.add(sec);
+                rerenderDiffBody();
+                return;
+            }
+            const expandAllBtn = e.target.closest('[data-action="expand-sec-all"]');
+            if (expandAllBtn) {
+                expandedFullSections.add(expandAllBtn.dataset.sec);
+                rerenderDiffBody();
                 return;
             }
             const modToggle = e.target.closest('[data-action="toggle-mod"]');
@@ -577,13 +645,7 @@ export function openPresetDiffDialog({
                 const id = modToggle.dataset.id;
                 if (expandedMods.has(id)) expandedMods.delete(id);
                 else expandedMods.add(id);
-                const bodyEl = backdrop.querySelector('#lk-diff-body');
-                if (bodyEl) {
-                    const prevScroll = bodyEl.querySelector('.lk-diff-scroll')?.scrollTop || 0;
-                    bodyEl.innerHTML = renderBody(cachedTokens);
-                    const nextScroll = bodyEl.querySelector('.lk-diff-scroll');
-                    if (nextScroll) nextScroll.scrollTop = prevScroll;
-                }
+                rerenderDiffBody();
                 return;
             }
             const choiceBtn = e.target.closest('[data-choice]');
