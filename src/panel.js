@@ -13,6 +13,7 @@ import {
     shieldDialogEvents,
 } from './dialog.js';
 import { currentChat, listPresetPrompts, readChatBinding, resolvePreset, saveChatBinding } from './chat.js';
+import { applyPreservedPromptSwitches, openPresetDiffDialog } from './preset-diff.js';
 import { syncQuickBookButton } from './quick-book.js';
 import { scanAllUnboundPresetUpdates } from './matcher.js';
 import {
@@ -1005,6 +1006,25 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
                 </div>
 
                 <div class="lk-settings-card">
+                    <div class="lk-settings-group-title">预设版本对比与开关迁移</div>
+                    <div class="lk-switch-desc">选择任意两个对话补全（Chat Completion）预设，查看条目增删、正文差异、Token 变化，并可一键将旧版条目开关同步至新版。</div>
+                    <div class="lk-diff-picker-row">
+                        <select id="lk-diff-old-preset" class="text_pole lk-select lk-select-sm">
+                            <option value="">-- 旧版本预设 --</option>
+                            ${env.allPresets.map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}
+                        </select>
+                        <i class="fa-solid fa-arrow-right-long lk-rule-arrow"></i>
+                        <select id="lk-diff-new-preset" class="text_pole lk-select lk-select-sm">
+                            <option value="">-- 新版本预设 --</option>
+                            ${env.allPresets.map(p => `<option value="${esc(p)}" ${p === env.currentPreset ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+                        </select>
+                        <button type="button" class="menu_button lk-btn lk-btn-secondary" data-action="open-manual-diff">
+                            <i class="fa-solid fa-code-compare"></i><span>对比差异</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="lk-settings-card">
                     <div class="lk-settings-group-title">手动扫描与忽略管理</div>
                     <div class="lk-tool-row">
                         <div class="lk-switch-text">
@@ -1419,6 +1439,44 @@ export function showSettingsPanel(initialTab = 'preset-lorebook') {
                 break;
 
             // Tab 3 actions
+            case 'open-manual-diff': {
+                const env = getLiveEnvData();
+                if (env.pm?.apiId !== 'openai') {
+                    toastr.warning('当前仅支持对话补全（Chat Completion / OpenAI）预设的条目差异比对。');
+                    return;
+                }
+                const oldName = backdrop.querySelector('#lk-diff-old-preset')?.value || '';
+                const newName = backdrop.querySelector('#lk-diff-new-preset')?.value || '';
+                if (!oldName || !newName) {
+                    toastr.warning('请先分别选择要对比的旧版本和新版本预设。');
+                    return;
+                }
+                if (oldName === newName) {
+                    toastr.info('请选择两个不同的预设进行对比。');
+                    return;
+                }
+                const oldObj = env.pm.getCompletionPresetByName?.(oldName);
+                const newObj = env.pm.getCompletionPresetByName?.(newName);
+                if (!oldObj || !newObj) {
+                    toastr.error('未能读取所选预设数据。');
+                    return;
+                }
+                const decision = await openPresetDiffDialog({
+                    oldPresetName: oldName,
+                    newPresetName: newName,
+                    oldPresetObj: oldObj,
+                    newPresetObj: newObj,
+                    matchedGroup: null,
+                    allowIgnore: false,
+                    manualMode: true,
+                });
+                if (decision.action === 'apply' && decision.keepSwitches) {
+                    const applied = await applyPreservedPromptSwitches(env.pm, newName, decision.diff.inheritableSwitches);
+                    if (applied > 0) toastr.success(`已将「${oldName}」的 ${applied} 个条目开关状态同步至「${newName}」`);
+                }
+                break;
+            }
+
             case 'run-update-scan': {
                 const env = getLiveEnvData();
                 state.scanResults = scanAllUnboundPresetUpdates(

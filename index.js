@@ -18,6 +18,7 @@ import {
 import { createCaptureControls } from './src/capture.js';
 import { applyChatEntryOverrides, installPromptOverrides } from './src/chat.js';
 import { mountExtensionEntries, showSettingsPanel } from './src/panel.js';
+import { captureOverwriteSnapshot } from './src/preset-diff.js';
 import { refreshQuickBookIndicator, setQuickBookMainPanelHandler, syncQuickBookButton } from './src/quick-book.js';
 import { registerStEnv } from './src/st-env.js';
 import { EXTENSION_DISPLAY_NAME, loadSettings } from './src/storage.js';
@@ -69,7 +70,10 @@ $(document).ready(function () {
     if (eventTypes?.WORLDINFO_SETTINGS_UPDATED) eventSource.on(eventTypes.WORLDINFO_SETTINGS_UPDATED, refreshQuickBookIndicator);
     if (eventTypes?.OAI_PRESET_CHANGED_BEFORE) eventSource.on(eventTypes.OAI_PRESET_CHANGED_BEFORE, capture.stop);
     if (eventTypes?.CHARACTER_DELETED) eventSource.on(eventTypes.CHARACTER_DELETED, capture.stop);
-    if (eventTypes?.OAI_PRESET_IMPORT_READY) eventSource.on(eventTypes.OAI_PRESET_IMPORT_READY, markPresetImportActivity);
+    if (eventTypes?.OAI_PRESET_IMPORT_READY) eventSource.on(eventTypes.OAI_PRESET_IMPORT_READY, (payload) => {
+        markPresetImportActivity();
+        captureOverwriteSnapshot(payload?.presetName);
+    });
     if (eventTypes?.CHARACTER_RENAMED) eventSource.on(eventTypes.CHARACTER_RENAMED, handleCharacterRenamed);
     if (eventTypes?.PRESET_RENAMED) eventSource.on(eventTypes.PRESET_RENAMED, handlePresetRenamed);
 
